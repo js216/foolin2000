@@ -1,0 +1,8 @@
+[package]
+name = "fdecode"
+version.workspace = true
+edition.workspace = true
+license = "MPL-2.0"
+description = "Minimal dependency-free audio decoding (FLAC, MP3, AAC, ALAC, PCM WAV), derived from Symphonia 0.6.1"
+
+[dependencies]
