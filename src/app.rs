@@ -169,6 +169,10 @@ pub struct FoolinApp {
     vsplit_frac: f32,
     /// the sizes they divided last frame
     split_space: (f32, f32),
+    /// the seek bar is being dragged to this time
+    seek_drag: Option<f64>,
+    /// the last seek sent to the player, and when
+    seek_sent: Option<(f64, std::time::Instant)>,
     center_pending: bool,
     /// the track to resume is not read yet: retry after the next library update
     resume_wait: bool,
@@ -348,6 +352,8 @@ impl FoolinApp {
             split_frac: settings.f32("split_frac", 0.0),
             vsplit_frac: settings.f32("vsplit_frac", 0.0),
             split_space: (0.0, 0.0),
+            seek_drag: None,
+            seek_sent: None,
             title_fmt: Format::new(&settings.str("title_format", "[{artist} - ]{title}")),
             settings,
             player,
@@ -1322,20 +1328,41 @@ impl FoolinApp {
         let tw = ui.measure("00:00:00 / 00:00:00") + 12.0;
         let seek = Rect::new(x, y, (vr.x - dbw - 20.0 - tw - x).max(40.0), b);
         let dur = self.status.track.as_ref().map(|t| t.duration).unwrap_or(0.0);
-        let pos = self.status.position;
-        let frac = if dur > 0.0 { (pos / dur) as f32 } else { 0.0 };
         self.wave.set_track(self.status.track.as_ref());
         let wr = Rect::new(seek.x, seek.y + 2.0, seek.w, seek.h - 4.0);
         let hot = ui.mouse_over(wr);
-        if let Some(v) = ui.drag_value(id("seek"), wr) {
-            if dur > 0.0 && self.status.state != State::Stopped {
+        let now = std::time::Instant::now();
+        match ui.drag_value(id("seek"), wr) {
+            Some(v) if dur > 0.0 && self.status.state != State::Stopped => {
+                // the marker follows the mouse at once; the player seeks at
+                // most every 150 ms meanwhile (each seek flushes the sound)
                 let target = v as f64 * dur;
-                if (target - pos).abs() > 0.5 {
+                self.seek_drag = Some(target);
+                if self.seek_sent.is_none_or(|(t, at)| (t - target).abs() > 0.2 && now - at >= Duration::from_millis(150)) {
                     self.player.send(Cmd::Seek(target));
-                    self.status.position = target;
+                    self.seek_sent = Some((target, now));
+                }
+            }
+            _ => {
+                if let Some(target) = self.seek_drag.take() {
+                    // released: the exact place
+                    if self.seek_sent.is_none_or(|(t, _)| t != target) {
+                        self.player.send(Cmd::Seek(target));
+                    }
+                    self.seek_sent = Some((target, now));
                 }
             }
         }
+        // until the player reports the new place, show where it is going
+        let pos = match (self.seek_drag, self.seek_sent) {
+            (Some(t), _) => t,
+            (None, Some((t, at))) if (self.status.position - t).abs() > 1.0 && now - at < Duration::from_millis(1500) => t,
+            _ => self.status.position,
+        };
+        if self.seek_drag.is_some() || self.seek_sent.is_some_and(|(_, at)| now - at < Duration::from_millis(1500)) {
+            ui.request_repaint();
+        }
+        let frac = if dur > 0.0 { (pos / dur) as f32 } else { 0.0 };
         self.wave.draw(&mut ui.canvas, wr, &th, self.status.track.as_ref().map(|_| frac), hot);
         let time = if self.status.track.is_some() { format!("{} / {}", fmt_time(pos), fmt_time(dur)) } else { String::new() };
         ui.label(Rect::new(seek.right() + 8.0, y, tw, b), &time, th.text, Align::Left);
