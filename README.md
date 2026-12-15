@@ -6,6 +6,8 @@ Linux/X11, written in Rust with no third-party dependencies.
 foolin2000 is inspired by foobar2000. It is not affiliated with or
 endorsed by foobar2000 or its author, and shares no code or assets with it.
 
+![foolin2000: library, playlist with album art, waveform seek bar and spectrogram](screenshot.png)
+
 ## Features
 
 - Media library: music folders are scanned in the background into an index
