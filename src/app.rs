@@ -163,6 +163,12 @@ pub struct FoolinApp {
     wave: crate::vis::Waveform,
     /// height of the upper part (library and playlist); the spectrum is below
     vsplit: f32,
+    /// the dividers as fractions of the space they divide (0 = not known
+    /// yet: use the pixel values), so they keep proportions on resizes
+    split_frac: f32,
+    vsplit_frac: f32,
+    /// the sizes they divided last frame
+    split_space: (f32, f32),
     center_pending: bool,
     /// the track to resume is not read yet: retry after the next library update
     resume_wait: bool,
@@ -339,6 +345,9 @@ impl FoolinApp {
         };
         let mut app = FoolinApp {
             split: settings.f32("split", 320.0),
+            split_frac: settings.f32("split_frac", 0.0),
+            vsplit_frac: settings.f32("vsplit_frac", 0.0),
+            split_space: (0.0, 0.0),
             title_fmt: Format::new(&settings.str("title_format", "[{artist} - ]{title}")),
             settings,
             player,
@@ -1202,6 +1211,17 @@ impl FoolinApp {
         s.set("volume", format!("{:.3}", self.volume));
         s.set("split", self.split.round());
         s.set("vsplit", self.vsplit.round());
+        // proportions, from the pixel positions if never dragged since
+        let (w, h) = self.split_space;
+        let frac = |f: f32, px: f32, space: f32| if f > 0.0 { f } else if space > px && px > 0.0 { px / space } else { 0.0 };
+        let sf = frac(self.split_frac, self.split, w);
+        let vf = frac(self.vsplit_frac, self.vsplit, h);
+        if sf > 0.0 {
+            s.set("split_frac", format!("{sf:.4}"));
+        }
+        if vf > 0.0 {
+            s.set("vsplit_frac", format!("{vf:.4}"));
+        }
         s.set("visualization", &self.vis_mode);
         s.set("library_view", self.view.key());
         s.set("active_playlist", self.active);
@@ -2736,10 +2756,23 @@ impl App for FoolinApp {
         let (status_r, main) = rest.split_bottom(th.row_h + 4.0);
         ui.menu_bar(id("menubar"), menu_r, &["File", "Edit", "Playback", "Library", "Help"]);
         self.toolbar(ui, tool_r);
-        if self.vsplit <= 0.0 {
-            self.vsplit = (main.h * 0.5).round();
+        if self.vsplit <= 0.0 && self.vsplit_frac <= 0.0 {
+            self.vsplit_frac = 0.5;
         }
+        // the dividers keep their proportions when the window changes size;
+        // an old pixel position becomes a proportion once it fits
+        if self.vsplit_frac <= 0.0 && self.vsplit > 0.0 && self.vsplit < main.h - 120.0 {
+            self.vsplit_frac = self.vsplit / main.h;
+        }
+        if self.vsplit_frac > 0.0 {
+            self.vsplit = (self.vsplit_frac * main.h).round();
+        }
+        let before = self.vsplit;
+        let vspace = main.h;
         let (main, vis_r) = ui.splitter_v(id("vsplit"), main, &mut self.vsplit, 120.0);
+        if self.vsplit != before && vspace > 0.0 {
+            self.vsplit_frac = self.vsplit / vspace;
+        }
         let t_vis = std::time::Instant::now();
         if self.vis_mode == "bars" {
             self.spectrum.draw(&mut ui.canvas, vis_r, &th, &self.player.scope, th.font_px / 13.0);
@@ -2754,7 +2787,18 @@ impl App for FoolinApp {
             self.vis_mode = if i == 0 { "spectrogram" } else { "bars" }.to_string();
         }
         let t_lib = std::time::Instant::now();
+        if self.split_frac <= 0.0 && self.split > 0.0 && self.split < main.w - 160.0 {
+            self.split_frac = self.split / main.w;
+        }
+        if self.split_frac > 0.0 {
+            self.split = (self.split_frac * main.w).round();
+        }
+        let before = self.split;
         let (left, right) = ui.splitter(id("split"), main, &mut self.split, 160.0);
+        if self.split != before && main.w > 0.0 {
+            self.split_frac = self.split / main.w;
+        }
+        self.split_space = (main.w, vspace);
         self.library_panel(ui, left);
         let t_pl = std::time::Instant::now();
         self.playlist_panel(ui, right);
