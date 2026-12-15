@@ -213,6 +213,9 @@ pub struct FoolinApp {
     /// the playlist as it was before the last clear/remove/crop/close:
     /// (its position, its name, its tracks, whether it was closed)
     undo: Option<(usize, String, Vec<Arc<Track>>, bool)>,
+    /// the undo keeps the order from before a run of sorts of this
+    /// playlist, which has this generation after the last of them
+    undo_sort: Option<(usize, u64)>,
     /// playlist entries whose tags the library has not read yet are read
     /// on this thread at once, ahead of the library scan
     fill_tx: std::sync::mpsc::Sender<(PathBuf, u32)>,
@@ -411,6 +414,7 @@ impl FoolinApp {
             art: ArtCache::new(waker.clone()),
             art_target: None,
             undo: None,
+            undo_sort: None,
             fill_tx,
             fill_rx,
             fill_asked: HashSet::new(),
@@ -1158,10 +1162,31 @@ impl FoolinApp {
         {
             self.undo = Some((i, p.name.clone(), p.items.clone(), closing));
         }
+        self.undo_sort = None;
+    }
+
+    /// Before sorting playlist `i`: a run of sorts (clicking one column
+    /// after another) is undone in one step, back to the order before it.
+    fn keep_undo_sort(&mut self, i: usize) {
+        let Some(p) = self.lists.get(i) else { return };
+        let same_run = self.undo_sort == Some((i, p.generation)) && self.undo.as_ref().is_some_and(|u| u.0 == i && !u.3);
+        if !same_run {
+            self.keep_undo(i, false);
+        }
+    }
+
+    /// After sorting playlist `i`.
+    fn sorted(&mut self, i: usize) {
+        if let Some(p) = self.lists.get(i)
+            && p.query.is_none()
+        {
+            self.undo_sort = Some((i, p.generation));
+        }
     }
 
     fn undo(&mut self) {
         let Some((i, name, items, closed)) = self.undo.take() else { return };
+        self.undo_sort = None;
         if closed {
             let i = i.min(self.lists.len());
             self.lists.insert(i, Playlist::new(&name));
@@ -1807,7 +1832,10 @@ impl FoolinApp {
                 }
                 TableEvent::HeaderClick(c) if c > 1 => {
                     let f = self.col_fmts[c - 1].clone();
+                    self.keep_undo_sort(active);
                     self.lists[active].sort_by(|t| f.eval(t));
+                    self.sorted(active);
+                    self.message = Some("Sorted. Ctrl+Z (Edit → Undo) puts back the order from before sorting.".into());
                 }
                 TableEvent::Key(k) => self.playlist_key(k),
                 TableEvent::HeaderRightClick(pos) => ui.open_popup(id("col-menu"), pos),
@@ -2207,6 +2235,10 @@ impl FoolinApp {
         if edit == Some(12) {
             self.undo();
         }
+        let sorting = matches!(edit, Some(5..=10));
+        if sorting {
+            self.keep_undo_sort(self.active);
+        }
         let p = &mut self.lists[self.active];
         match edit {
             Some(0) => p.select_all(),
@@ -2233,6 +2265,9 @@ impl FoolinApp {
                 p.sel = vec![false; p.items.len()];
             }
             _ => {}
+        }
+        if sorting {
+            self.sorted(self.active);
         }
         let mut items = vec![
             MenuItem::Item("Play / pause"),
