@@ -191,6 +191,9 @@ pub struct FoolinApp {
     lib_keys: HashSet<String>,
     /// the search changed: show the selected row once the new tree is in
     lib_reveal: bool,
+    /// the file chooser's size, and its drag (mouse, size at the start)
+    browser_size: (f32, f32),
+    browser_drag: Option<((f32, f32), (f32, f32))>,
     lib_view: TableState,
     lib_cols: Vec<Column>,
     // playlists
@@ -347,6 +350,7 @@ impl FoolinApp {
         let volume = settings.f32("volume", 1.0).clamp(0.0, 1.0);
         let active = (settings.f32("active_playlist", 0.0) as usize).min(lists.len() - 1);
         let vsplit = settings.f32("vsplit", 0.0);
+        let browser_size = (settings.f32("browser_w", 760.0), settings.f32("browser_h", 560.0));
         let vis_mode = settings.str("visualization", "spectrogram").to_string();
         let library_view = settings.str("library_view", "folders");
         // statistics live next to the music unless configured otherwise
@@ -400,6 +404,8 @@ impl FoolinApp {
             lib_anchor: 0,
             lib_keys: HashSet::new(),
             lib_reveal: false,
+            browser_size,
+            browser_drag: None,
             lib_view: TableState::default(),
             lib_cols: vec![Column::new("Library", 200.0, Align::Left), Column::new("", 50.0, Align::Right)],
             lists,
@@ -1279,6 +1285,8 @@ impl FoolinApp {
         s.set("volume", format!("{:.3}", self.volume));
         s.set("split", self.split.round());
         s.set("vsplit", self.vsplit.round());
+        s.set("browser_w", self.browser_size.0.round());
+        s.set("browser_h", self.browser_size.1.round());
         // proportions, from the pixel positions if never dragged since
         let (w, h) = self.split_space;
         let frac = |f: f32, px: f32, space: f32| if f > 0.0 { f } else if space > px && px > 0.0 { px / space } else { 0.0 };
@@ -2600,7 +2608,9 @@ impl FoolinApp {
     fn browser_dialog(&mut self, ui: &mut Ui, b: &mut Browser) -> bool {
         let th = ui.theme;
         let (sw, sh) = ui.size();
-        let r = center(sw, sh, (sw - 80.0).min(760.0), (sh - 80.0).min(560.0));
+        // the size is the user's: drag the bottom right corner
+        let (w, h) = self.browser_size;
+        let r = center(sw, sh, w.clamp(420.0, (sw - 20.0).max(420.0)), h.clamp(300.0, (sh - 20.0).max(300.0)));
         ui.begin_modal(r);
         let title = match b.mode {
             BrowseMode::AddFiles => "Add files",
@@ -2718,6 +2728,30 @@ impl FoolinApp {
         ui.label(Rect::new(r.x + 16.0, by, r.w - 220.0, 26.0), hint, th.text_dim, Align::Left);
         accept |= ui.button(id("br-ok"), Rect::new(r.right() - 192.0, by, 84.0, 26.0), ok_label);
         let cancel = ui.button(id("br-cancel"), Rect::new(r.right() - 100.0, by, 84.0, 26.0), "Cancel");
+        // the resize grip
+        let grip = Rect::new(r.right() - 14.0, r.bottom() - 14.0, 14.0, 14.0);
+        for i in 0..3 {
+            let d = 4.0 * i as f32;
+            ui.canvas.fill(Rect::new(grip.right() - 4.0 - d, grip.bottom() - 4.0, 2.0, 2.0), th.text_dim);
+            ui.canvas.fill(Rect::new(grip.right() - 4.0, grip.bottom() - 4.0 - d, 2.0, 2.0), th.text_dim);
+        }
+        ui.canvas.fill(Rect::new(grip.right() - 8.0, grip.bottom() - 8.0, 2.0, 2.0), th.text_dim);
+        if ui.mouse_over(grip) || self.browser_drag.is_some() {
+            ui.set_cursor(ugui::CursorShape::ResizeCorner);
+        }
+        if ui.pressed(grip, 1).is_some() {
+            self.browser_drag = Some((ui.input.mouse, (r.w, r.h)));
+        }
+        if let Some(((mx, my), (w0, h0))) = self.browser_drag {
+            if ui.input.down[0] {
+                // centred: the corner moves by half the change
+                self.browser_size = (w0 + 2.0 * (ui.input.mouse.0 - mx), h0 + 2.0 * (ui.input.mouse.1 - my));
+                ui.request_repaint();
+            } else {
+                self.browser_drag = None;
+                self.browser_size = (r.w, r.h);
+            }
+        }
         ui.end_modal();
         if cancel || (ui.input.keys.iter().any(|k| k.key == Key::Escape) && !ui.has_focus(pid)) {
             return b.mode == BrowseMode::MusicFolder && {

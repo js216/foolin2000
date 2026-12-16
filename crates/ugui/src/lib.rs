@@ -119,6 +119,8 @@ pub enum CursorShape {
     ResizeH,
     Text,
     ResizeV,
+    /// dragging a window's bottom right corner
+    ResizeCorner,
 }
 
 pub struct Theme {
@@ -555,7 +557,8 @@ pub fn run<A: App>(opts: WindowOptions, app: &mut A, wake: Option<WakeReceiver>)
     };
     set_title(&mut c, &opts.title);
     let gc = c.create_gc(win);
-    let cursors = [c.font_cursor(68), c.font_cursor(108), c.font_cursor(152), c.font_cursor(116)];
+    // cursor font glyphs: left_ptr, sb_h_double_arrow, xterm, sb_v_double_arrow, bottom_right_corner
+    let cursors = [c.font_cursor(68), c.font_cursor(108), c.font_cursor(152), c.font_cursor(116), c.font_cursor(14)];
     let mut cur_cursor = CursorShape::Arrow;
     c.map_window(win);
     c.flush()?;
