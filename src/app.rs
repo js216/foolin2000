@@ -187,6 +187,10 @@ pub struct FoolinApp {
     rows: Vec<tree::Row>,
     lib_sel: Vec<bool>,
     lib_anchor: usize,
+    /// keys of the library rows the user selected
+    lib_keys: HashSet<String>,
+    /// the search changed: show the selected row once the new tree is in
+    lib_reveal: bool,
     lib_view: TableState,
     lib_cols: Vec<Column>,
     // playlists
@@ -394,6 +398,8 @@ impl FoolinApp {
             rows: Vec::new(),
             lib_sel: Vec::new(),
             lib_anchor: 0,
+            lib_keys: HashSet::new(),
+            lib_reveal: false,
             lib_view: TableState::default(),
             lib_cols: vec![Column::new("Library", 200.0, Align::Left), Column::new("", 50.0, Align::Right)],
             lists,
@@ -712,16 +718,47 @@ impl FoolinApp {
     }
 
     fn show_tree(&mut self, t: Arc<TreeView>) {
+        // the same tracks keep their keys in every tree of one library
+        let same_library = Arc::ptr_eq(&self.tree.tracks, &t.tracks);
         self.tree = t;
         if !self.lib_search.trim().is_empty() && self.tree.node.tracks.len() <= 300 {
             tree::small_nodes(&self.tree.node, 300, &mut self.expanded);
         }
+        if !same_library {
+            // a single track's key is its place in the library, which may
+            // have moved: keep only selected groups, known by their names
+            self.lib_keys.retain(|k| !k.rsplit('\u{1f}').next().is_some_and(|k| k.starts_with('#')));
+        }
+        let reveal = std::mem::take(&mut self.lib_reveal);
+        if reveal {
+            // a selection that the new search no longer hides: open its parents
+            for key in &self.lib_keys {
+                {
+                    let mut k = key.as_str();
+                    while let Some(at) = k.rfind('\u{1f}') {
+                        k = &k[..at];
+                        if !k.is_empty() {
+                            self.expanded.insert(k.to_string());
+                        }
+                    }
+                }
+            }
+        }
         self.flatten_tree();
+        if reveal && let Some(i) = self.lib_sel.iter().position(|s| *s) {
+            self.lib_view.center_on(i);
+        }
     }
 
+    /// Lays out the rows again; rows that were selected stay selected.
     fn flatten_tree(&mut self) {
+        // what the user selected, even if a search hid it for a while
+        let keep = &self.lib_keys;
         self.rows = tree::flatten(&self.tree.node, &self.expanded);
-        self.lib_sel = vec![false; self.rows.len()];
+        self.lib_sel = self.rows.iter().map(|r| keep.contains(&r.key)).collect();
+        if let Some(i) = self.lib_sel.iter().position(|s| *s) {
+            self.lib_anchor = i;
+        }
     }
 
     fn lib_selection(&self) -> Vec<Arc<Track>> {
@@ -1400,7 +1437,14 @@ impl FoolinApp {
         let mut submit = false;
         let vw = ui.measure("By album artist") + 28.0;
         let (vr, sr) = top.shrink(5.0).split_right(vw);
-        if ui.text_input(id("lib-search"), Rect::new(sr.x, sr.y, sr.w - 5.0, sr.h), &mut self.lib_search, "Search library", &mut submit) {
+        // an × to clear the search, while there is one
+        let xw = if self.lib_search.is_empty() { 0.0 } else { sr.h.max(ui.measure("×") + 14.0) };
+        let field = Rect::new(sr.x, sr.y, sr.w - 5.0 - xw, sr.h);
+        if ui.text_input(id("lib-search"), field, &mut self.lib_search, "Search library", &mut submit) {
+            ui.request_repaint();
+        }
+        if xw > 0.0 && ui.button(id("lib-search-clear"), Rect::new(field.right(), sr.y, xw, sr.h), "×") {
+            self.lib_search.clear();
             ui.request_repaint();
         }
         if ui.button(id("lib-view"), vr, self.view.name()) {
@@ -1412,9 +1456,12 @@ impl FoolinApp {
             self.lib_search_applied = None;
         }
         if self.lib_search_applied.as_deref() != Some(self.lib_search.as_str()) {
+            let changed = self.lib_search_applied.is_some();
             self.lib_search_applied = Some(self.lib_search.clone());
-            self.rebuild_tree();
             self.lib_view.scroll = 0.0;
+            // a changed search keeps the selection, and shows it
+            self.lib_reveal = changed;
+            self.rebuild_tree();
         }
         if submit {
             let t = self.lib_selection_or_all();
@@ -1452,6 +1499,7 @@ impl FoolinApp {
                 }
             },
         );
+        let touched = !ev.is_empty();
         for e in ev {
             match e {
                 TableEvent::Toggle(i) => self.toggle_row(i),
@@ -1502,6 +1550,9 @@ impl FoolinApp {
                 },
                 _ => {}
             }
+        }
+        if touched {
+            self.lib_keys = self.rows.iter().zip(&self.lib_sel).filter(|(_, s)| **s).map(|(r, _)| r.key.clone()).collect();
         }
         let choice = ui.popup_menu(
             id("lib-menu"),
