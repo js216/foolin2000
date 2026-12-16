@@ -2880,6 +2880,17 @@ impl App for FoolinApp {
         self.menus(ui);
         self.rate_menu(ui);
         self.dialogs(ui);
+        let t_rest = std::time::Instant::now();
+        if t_rest - t_vis > Duration::from_millis(30) && std::env::var_os("UGUI_TIMING").is_some() {
+            let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+            eprintln!(
+                "foolin2000: slow frame: visualisation {:.1} ms, library {:.1} ms, playlist {:.1} ms, rest {:.1} ms",
+                ms(t_lib - t_vis),
+                ms(t_pl - t_lib),
+                ms(t_end - t_pl),
+                ms(t_rest - t_end)
+            );
+        }
         let title = match &self.status.track {
             Some(t) if self.status.state != State::Stopped => format!("{}  [foolin2000]", self.title_fmt.eval(t)),
             _ => "foolin2000".to_string(),
