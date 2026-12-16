@@ -924,3 +924,55 @@ impl<'a> Ui<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Canvas, Input, Text, Theme, UiState};
+
+    fn menu_frame(st: &mut UiState, text: &mut Text, input: &Input, pixels: &mut [u32]) {
+        st.frame += 1;
+        let theme = Theme::dark();
+        let mut ui = Ui {
+            canvas: Canvas::new(pixels, 400, 300),
+            text,
+            input,
+            theme: &theme,
+            st,
+            in_modal: false,
+            in_popup: false,
+        };
+        let mb = Id::new("menubar");
+        ui.menu_bar(mb, Rect::new(0.0, 0.0, 400.0, 24.0), &["File", "Edit"]);
+        ui.popup_menu(mb.with(0usize), &[MenuItem::Item("Add files…"), MenuItem::Item("Quit")]);
+        ui.popup_menu(mb.with(1usize), &[MenuItem::Item("Select all")]);
+        ui.end_frame();
+    }
+
+    #[test]
+    fn menu_stays_open_after_click() {
+        let mut st = UiState::default();
+        let mut text = Text::new();
+        let mut pixels = vec![0; 400 * 300];
+        let mb = Id::new("menubar");
+        let mut input = Input {
+            mouse: (20.0, 12.0),
+            mouse_inside: true,
+            down: [true, false, false],
+            press: Some(Press { button: 1, pos: (20.0, 12.0), count: 1, mods: Mods::default() }),
+            ..Default::default()
+        };
+        menu_frame(&mut st, &mut text, &input, &mut pixels);
+        assert_eq!(st.popup.id, Some(mb.with(0usize)), "press should open the menu");
+
+        input.down = [false; 3];
+        input.press = None;
+        input.release = Some(1);
+        menu_frame(&mut st, &mut text, &input, &mut pixels);
+        assert_eq!(st.popup.id, Some(mb.with(0usize)), "opening click's release should not close the menu");
+
+        input.release = None;
+        menu_frame(&mut st, &mut text, &input, &mut pixels);
+        assert_eq!(st.popup.id, Some(mb.with(0usize)), "an idle frame should keep the menu open");
+    }
+}

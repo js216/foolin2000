@@ -2240,7 +2240,7 @@ impl FoolinApp {
     fn menus(&mut self, ui: &mut Ui) {
         let mb = id("menubar");
         let file = ui.popup_menu(
-            mb.with(0),
+            mb.with(0usize),
             &[
                 MenuItem::Item("Add files…"),
                 MenuItem::Item("Add folder…"),
@@ -2270,7 +2270,7 @@ impl FoolinApp {
         }
         let has_sel = self.lists[self.active].sel.iter().any(|s| *s);
         let edit = ui.popup_menu(
-            mb.with(1),
+            mb.with(1usize),
             &[
                 MenuItem::Item("Select all"),
                 if has_sel { MenuItem::Item("Remove") } else { MenuItem::Disabled("Remove") },
@@ -2343,7 +2343,7 @@ impl FoolinApp {
         items.push(MenuItem::Check("ReplayGain off", self.rg == ReplayGain::Off));
         items.push(MenuItem::Check("ReplayGain: track", self.rg == ReplayGain::Track));
         items.push(MenuItem::Check("ReplayGain: album", self.rg == ReplayGain::Album));
-        let pb = ui.popup_menu(mb.with(2), &items);
+        let pb = ui.popup_menu(mb.with(2usize), &items);
         match pb {
             Some(0) => self.play_pause(),
             Some(1) => self.player.send(Cmd::Stop),
@@ -2363,13 +2363,13 @@ impl FoolinApp {
             }
             _ => {}
         }
-        let lib = ui.popup_menu(mb.with(3), &[MenuItem::Item("Music folders…"), MenuItem::Item("Rescan now")]);
+        let lib = ui.popup_menu(mb.with(3usize), &[MenuItem::Item("Music folders…"), MenuItem::Item("Rescan now")]);
         match lib {
             Some(0) => self.dialog = Some(Dialog::Folders { sel: None }),
             Some(1) => self.start_scan(),
             _ => {}
         }
-        if ui.popup_menu(mb.with(4), &[MenuItem::Item("About foolin2000")]) == Some(0) {
+        if ui.popup_menu(mb.with(4usize), &[MenuItem::Item("About foolin2000")]) == Some(0) {
             self.dialog = Some(Dialog::About);
         }
         let order = ui.popup_menu(
