@@ -2401,6 +2401,12 @@ impl FoolinApp {
         {
             ui.set_focus(Some(id("playlist")));
         }
+        // Ctrl+Q quits wherever the keyboard focus is
+        if ui.input.keys.iter().any(|k| k.key == Key::Char('q') && k.mods.ctrl && !k.mods.alt) {
+            self.shutdown();
+            ui.quit();
+            return;
+        }
         for k in ui.shortcut_keys().to_vec() {
             match (k.key, k.mods.ctrl, k.mods.alt) {
                 (Key::Char(' '), false, false) => self.play_pause(),
@@ -2424,10 +2430,6 @@ impl FoolinApp {
                 (Key::Left, false, true) => self.player.send(Cmd::Seek((self.status.position - 10.0).max(0.0))),
                 (Key::PageDown, true, _) => self.active = (self.active + 1) % self.lists.len(),
                 (Key::PageUp, true, _) => self.active = (self.active + self.lists.len() - 1) % self.lists.len(),
-                (Key::Char('q'), true, _) => {
-                    self.shutdown();
-                    ui.quit();
-                }
                 _ => {}
             }
         }
