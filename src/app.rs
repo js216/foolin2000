@@ -2414,7 +2414,14 @@ impl FoolinApp {
                 (Key::Char('z'), true, false) => self.undo(),
                 (Key::Char(c @ '0'..='5'), true, false) => {
                     let r = c as u8 - b'0';
-                    for t in self.lists[self.active].selected_tracks() {
+                    // with nothing selected, rate the playing track
+                    let mut tracks = self.lists[self.active].selected_tracks();
+                    if tracks.is_empty()
+                        && let Some((_, _, t)) = &self.playing
+                    {
+                        tracks.push(t.clone());
+                    }
+                    for t in tracks {
                         self.stats.rate(&t, r);
                     }
                 }
