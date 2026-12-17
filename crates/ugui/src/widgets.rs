@@ -27,14 +27,41 @@ pub enum MenuItem<'a> {
 #[derive(Clone, Debug)]
 pub struct Column {
     pub title: String,
+    /// the width the user set; a stretching column is shown wider
     pub width: f32,
     pub align: Align,
+    /// takes a share of the room the other columns leave
+    pub stretch: bool,
 }
 
 impl Column {
     pub fn new(title: &str, width: f32, align: Align) -> Column {
-        Column { title: title.to_string(), width, align }
+        Column { title: title.to_string(), width, align, stretch: false }
     }
+
+    pub fn stretching(mut self, on: bool) -> Column {
+        self.stretch = on;
+        self
+    }
+}
+
+/// Shown widths: the room left over (or missing) is shared by the
+/// stretching columns in proportion to their widths, or goes to the
+/// last column when none stretches.
+pub fn column_widths(cols: &[Column], room: f32) -> Vec<f32> {
+    let mut w: Vec<f32> = cols.iter().map(|c| c.width).collect();
+    let mut flex: Vec<usize> = (0..cols.len()).filter(|&i| cols[i].stretch).collect();
+    if flex.is_empty() && !cols.is_empty() {
+        flex.push(cols.len() - 1);
+    }
+    let spare = room - w.iter().sum::<f32>();
+    let base: f32 = flex.iter().map(|&i| w[i].max(1.0)).sum();
+    if base > 0.0 {
+        for &i in &flex {
+            w[i] = (w[i] + spare * w[i].max(1.0) / base).max(40.0);
+        }
+    }
+    w
 }
 
 #[derive(Clone, Debug, Default)]
@@ -733,11 +760,11 @@ impl<'a> Ui<'a> {
         let content = rows as f32 * rh;
         let focused = self.st.focus == Some(id);
 
-        // stretch the last column to fill the width
-        let fixed: f32 = cols.iter().take(cols.len().saturating_sub(1)).map(|c| c.width).sum();
-        if let Some(last) = cols.last_mut() {
-            last.width = (body_in.w - fixed).max(40.0);
-        }
+        // stretching columns fill the width
+        let shown = column_widths(cols, body_in.w);
+        // the columns right of a stretching one keep to the right edge, so
+        // a divider there moves by resizing the column on its right
+        let first_flex = cols.iter().position(|c| c.stretch).unwrap_or(cols.len().saturating_sub(1));
 
         // header with resizable columns
         if header {
@@ -745,9 +772,10 @@ impl<'a> Ui<'a> {
             self.canvas.fill(Rect::new(head.x, head.bottom() - 1.0, head.w, 1.0), th.border);
             let mut x = head.x;
             let n = cols.len();
-            for (i, c) in cols.iter_mut().enumerate() {
-                let cr = Rect::new(x, head.y, c.width, head.h);
-                let edge = Rect::new(x + c.width - 3.0, head.y, 6.0, head.h);
+            for i in 0..n {
+                let cw = shown[i];
+                let cr = Rect::new(x, head.y, cw, head.h);
+                let edge = Rect::new(x + cw - 3.0, head.y, 6.0, head.h);
                 if i + 1 < n {
                     if self.mouse_over(edge) || matches!(self.st.resize_col, Some((rid, ci, _, _)) if rid == id && ci == i) {
                         self.set_cursor(CursorShape::ResizeH);
@@ -758,11 +786,24 @@ impl<'a> Ui<'a> {
                         ev.push(TableEvent::FitColumn(i));
                     } else if self.pressed(edge, 1).is_some() {
                         self.st.active = Some(id.with("resize"));
-                        self.st.resize_col = Some((id, i, self.input.mouse.0, c.width));
+                        self.st.resize_col = Some((id, i, self.input.mouse.0, 0.0));
+                        self.st.resize_pair = [(cols[i].width, cw), (cols[i + 1].width, shown[i + 1])];
                     }
-                    if let Some((rid, ci, x0, w0)) = self.st.resize_col
+                    if let Some((rid, ci, x0, _)) = self.st.resize_col
                         && rid == id && ci == i && self.input.down[0] {
-                            c.width = (w0 + self.input.mouse.0 - x0).max(20.0);
+                            let d = self.input.mouse.0 - x0;
+                            let [(l0, ls), (r0, rs)] = self.st.resize_pair;
+                            // a stretching column's set width changes by
+                            // less than it is shown to
+                            let set = |w0: f32, s: f32, d: f32| (w0 + d * w0.max(1.0) / s.max(1.0)).max(20.0);
+                            if cols[i].stretch && cols[i + 1].stretch {
+                                cols[i].width = set(l0, ls, d);
+                                cols[i + 1].width = set(r0, rs, -d);
+                            } else if first_flex <= i {
+                                cols[i + 1].width = set(r0, rs, -d);
+                            } else {
+                                cols[i].width = set(l0, ls, d);
+                            }
                         }
                 }
                 if self.st.resize_col.is_none() && !self.mouse_over(edge)
@@ -773,9 +814,10 @@ impl<'a> Ui<'a> {
                             ev.push(TableEvent::HeaderRightClick(p.pos));
                         }
                     }
+                let c = &cols[i];
                 self.canvas.text_in(self.text, cr.shrink_xy(6.0, 0.0), &c.title, px, false, th.text_dim, c.align);
-                self.canvas.fill(Rect::new(x + c.width - 1.0, head.y + 4.0, 1.0, head.h - 8.0), th.border);
-                x += c.width;
+                self.canvas.fill(Rect::new(x + cw - 1.0, head.y + 4.0, 1.0, head.h - 8.0), th.border);
+                x += cw;
             }
         }
 
@@ -831,7 +873,7 @@ impl<'a> Ui<'a> {
             }
             let mut x = body_in.x;
             for (ci, c) in cols.iter().enumerate() {
-                let mut cr = Rect::new(x, rr.y, c.width, rh).shrink_xy(6.0, 0.0);
+                let mut cr = Rect::new(x, rr.y, shown[ci], rh).shrink_xy(6.0, 0.0);
                 if ci == 0 {
                     let ind = s.depth as f32 * 16.0;
                     cr.x += ind;
@@ -852,7 +894,7 @@ impl<'a> Ui<'a> {
                 if !buf.is_empty() && cr.w > 4.0 {
                     self.canvas.text_in(self.text, cr, &buf, px, s.bold, color, c.align);
                 }
-                x += c.width;
+                x += shown[ci];
             }
         }
         // drop indicator
@@ -974,5 +1016,20 @@ mod tests {
         input.release = None;
         menu_frame(&mut st, &mut text, &input, &mut pixels);
         assert_eq!(st.popup.id, Some(mb.with(0usize)), "an idle frame should keep the menu open");
+    }
+
+    #[test]
+    fn stretching_columns_share_the_spare_room() {
+        let cols = [
+            Column::new("#", 40.0, Align::Right),
+            Column::new("Artist", 100.0, Align::Left).stretching(true),
+            Column::new("Title", 300.0, Align::Left).stretching(true),
+            Column::new("Rating", 60.0, Align::Center),
+        ];
+        let w = column_widths(&cols, 900.0);
+        assert_eq!(w, vec![40.0, 200.0, 600.0, 60.0]);
+        // none stretches: the last one takes the room
+        let plain = [Column::new("a", 50.0, Align::Left), Column::new("b", 50.0, Align::Left)];
+        assert_eq!(column_widths(&plain, 300.0), vec![50.0, 250.0]);
     }
 }

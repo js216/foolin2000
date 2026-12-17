@@ -229,6 +229,9 @@ pub(crate) struct UiState {
     pub title: Option<String>,
     pub quit: bool,
     pub resize_col: Option<(Id, usize, f32, f32)>,
+    /// widths of the two columns either side of a dragged divider, as
+    /// set and as shown, when the drag began
+    pub resize_pair: [(f32, f32); 2],
     /// pixels of an open menu, put back on top at the end of the frame
     pub overlay: Option<(i32, i32, i32, i32, Vec<u32>)>,
     /// an area whose content moved left by some pixels since the last

@@ -248,6 +248,21 @@ const COLUMNS_DEFAULT: &[(&str, f32, &str, &str)] = &[
     ("Length", 60.0, "r", "{length}"),
 ];
 
+/// Text columns share the width the others leave; the short ones (counts,
+/// times, ratings) keep to their own widths.
+const STRETCHING: &[&str] = &["Artist", "Album artist", "Album", "Title", "Genre", "Composer", "File name", "Path"];
+
+fn column(title: &str, width: f32, align: &str) -> Column {
+    // the catalogue knows how each column reads best
+    let align = COLUMN_CATALOG.iter().find(|c| c.0 == title).map(|c| c.2).unwrap_or(align);
+    let align = match align {
+        "r" => Align::Right,
+        "c" => Align::Center,
+        _ => Align::Left,
+    };
+    Column::new(title, width, align).stretching(STRETCHING.contains(&title))
+}
+
 /// Columns that can be shown (title, width, alignment, format).
 const COLUMN_CATALOG: &[(&str, f32, &str, &str)] = &[
     ("#", 44.0, "r", "[{discnumber}.]{tracknumber}"),
@@ -255,21 +270,21 @@ const COLUMN_CATALOG: &[(&str, f32, &str, &str)] = &[
     ("Album artist", 180.0, "l", "{albumartist}"),
     ("Album", 200.0, "l", "{album}"),
     ("Title", 260.0, "l", "{title}"),
-    ("Year", 50.0, "r", "{year}"),
+    ("Year", 50.0, "c", "{year}"),
     ("Genre", 120.0, "l", "{genre}"),
     ("Composer", 160.0, "l", "{composer}"),
     ("Length", 60.0, "r", "{length}"),
-    ("Codec", 60.0, "l", "{codec}"),
+    ("Codec", 60.0, "c", "{codec}"),
     ("Bitrate", 80.0, "r", "{bitrate}"),
     ("Sample rate", 90.0, "r", "{samplerate}"),
-    ("Bits", 40.0, "r", "{bits}"),
-    ("Rating", 80.0, "l", "{rating}"),
-    ("Play count", 70.0, "r", "{playcount}"),
-    ("Skip count", 70.0, "r", "{skipcount}"),
-    ("Last played", 130.0, "l", "{lastplayed}"),
-    ("First played", 130.0, "l", "{firstplayed}"),
+    ("Bits", 40.0, "c", "{bits}"),
+    ("Rating", 80.0, "c", "{rating}"),
+    ("Play count", 90.0, "c", "{playcount}"),
+    ("Skip count", 90.0, "c", "{skipcount}"),
+    ("Last played", 130.0, "c", "{lastplayed}"),
+    ("First played", 130.0, "c", "{firstplayed}"),
     ("Listened", 70.0, "r", "{listened}"),
-    ("Added", 90.0, "l", "{added}"),
+    ("Added", 90.0, "c", "{added}"),
     ("File name", 220.0, "l", "{filename}"),
     ("Path", 300.0, "l", "{path}"),
 ];
@@ -330,15 +345,10 @@ impl FoolinApp {
                 .collect()
         };
         for (t, w, a, f) in defs {
-            let align = match a.as_str() {
-                "r" => Align::Right,
-                "c" => Align::Center,
-                _ => Align::Left,
-            };
-            // a width left over from stretching to fill the table is not one
-            // the user chose
+            // a width left over from when the last column stretched to fill
+            // the table is not one the user chose
             let w = if w > 1200.0 { COLUMN_CATALOG.iter().find(|c| c.0 == t).map(|c| c.1).unwrap_or(100.0) } else { w };
-            cols.push(Column::new(&t, w, align));
+            cols.push(column(&t, w, &a));
             col_fmts.push(Format::new(&f));
         }
         let order = Order::ALL.into_iter().find(|o| settings.get("order") == Some(o.key())).unwrap_or(Order::Default);
@@ -1311,13 +1321,7 @@ impl FoolinApp {
                     Align::Right => "r",
                     Align::Center => "c",
                 };
-                // the last column stretches to fill: keep its natural width
-                let w = if std::ptr::eq(c, self.cols.last().unwrap()) {
-                    COLUMN_CATALOG.iter().find(|x| x.0 == c.title).map(|x| x.1).unwrap_or(80.0)
-                } else {
-                    c.width.round()
-                };
-                format!("{}|{}|{}|{}", c.title, w, a, f.source)
+                format!("{}|{}|{}|{}", c.title, c.width.round(), a, f.source)
             })
             .collect();
         s.set_list("column", &cols);
@@ -1765,12 +1769,9 @@ impl FoolinApp {
                 Disp::Pad(_) => {}
             },
         );
-        // keep widths the user set; the last column only looks stretched
-        let n = self.cols.len();
-        for (i, (c, t)) in self.cols.iter_mut().zip(tcols.iter().skip(1)).enumerate() {
-            if i + 1 < n {
-                c.width = t.width;
-            }
+        // keep widths the user set
+        for (c, t) in self.cols.iter_mut().zip(tcols.iter().skip(1)) {
+            c.width = t.width;
         }
         // cover art beside each visible group
         let p = &self.lists[active];
@@ -1943,20 +1944,7 @@ impl FoolinApp {
                 // insert in catalogue order
                 let rank = |t: &str| COLUMN_CATALOG.iter().position(|c| c.0 == t).unwrap_or(usize::MAX);
                 let at = self.cols.iter().position(|x| !x.title.is_empty() && rank(&x.title) > i).unwrap_or(self.cols.len());
-                // the column that was stretched to fill the table goes back
-                // to its natural width when another comes after it
-                if at == self.cols.len()
-                    && let Some(last) = self.cols.last_mut()
-                    && let Some(cat) = COLUMN_CATALOG.iter().find(|x| x.0 == last.title)
-                {
-                    last.width = cat.1;
-                }
-                let align = match a {
-                    "r" => Align::Right,
-                    "c" => Align::Center,
-                    _ => Align::Left,
-                };
-                self.cols.insert(at, Column::new(title, w, align));
+                self.cols.insert(at, column(title, w, a));
                 self.col_fmts.insert(at, Format::new(f));
             }
         }
