@@ -302,6 +302,21 @@ impl<'a> Canvas<'a> {
         (x0, y0, x1, y1, v)
     }
 
+    /// A copy of everything drawn so far, to put back with `restore`.
+    pub fn snapshot(&self) -> (i32, i32, Vec<u32>) {
+        (self.width, self.height, self.px.to_vec())
+    }
+
+    /// Puts back a snapshot; false (and nothing drawn) when the size
+    /// changed since.
+    pub fn restore(&mut self, snap: &(i32, i32, Vec<u32>)) -> bool {
+        if snap.0 != self.width || snap.1 != self.height || snap.2.len() != self.px.len() {
+            return false;
+        }
+        self.px.copy_from_slice(&snap.2);
+        true
+    }
+
     pub(crate) fn paste(&mut self, area: &(i32, i32, i32, i32, Vec<u32>)) {
         let (x0, y0, x1, y1, v) = area;
         let n = (x1 - x0) as usize;

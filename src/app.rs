@@ -192,8 +192,11 @@ pub struct FoolinApp {
     /// the search changed: show the selected row once the new tree is in
     lib_reveal: bool,
     /// the file chooser's size, and its drag (mouse, size at the start)
-    browser_size: (f32, f32),
-    browser_drag: Option<((f32, f32), (f32, f32))>,
+    browser_box: DialogBox,
+    about_box: DialogBox,
+    /// the window behind a dialog whose corner is being dragged: it is put
+    /// back instead of drawn again, so the drag keeps up with the mouse
+    frozen: Option<(i32, i32, Vec<u32>)>,
     lib_view: TableState,
     lib_cols: Vec<Column>,
     // playlists
@@ -360,7 +363,8 @@ impl FoolinApp {
         let volume = settings.f32("volume", 1.0).clamp(0.0, 1.0);
         let active = (settings.f32("active_playlist", 0.0) as usize).min(lists.len() - 1);
         let vsplit = settings.f32("vsplit", 0.0);
-        let browser_size = (settings.f32("browser_w", 760.0), settings.f32("browser_h", 560.0));
+        let browser_box = DialogBox::new((settings.f32("browser_w", 760.0), settings.f32("browser_h", 560.0)), (420.0, 300.0));
+        let about_box = DialogBox::new((settings.f32("about_w", 420.0), settings.f32("about_h", 200.0)), (300.0, 170.0));
         let vis_mode = settings.str("visualization", "spectrogram").to_string();
         let library_view = settings.str("library_view", "folders");
         // statistics live next to the music unless configured otherwise
@@ -414,8 +418,9 @@ impl FoolinApp {
             lib_anchor: 0,
             lib_keys: HashSet::new(),
             lib_reveal: false,
-            browser_size,
-            browser_drag: None,
+            browser_box,
+            about_box,
+            frozen: None,
             lib_view: TableState::default(),
             lib_cols: vec![Column::new("Library", 200.0, Align::Left), Column::new("", 50.0, Align::Right)],
             lists,
@@ -1295,8 +1300,10 @@ impl FoolinApp {
         s.set("volume", format!("{:.3}", self.volume));
         s.set("split", self.split.round());
         s.set("vsplit", self.vsplit.round());
-        s.set("browser_w", self.browser_size.0.round());
-        s.set("browser_h", self.browser_size.1.round());
+        s.set("browser_w", self.browser_box.size.0.round());
+        s.set("browser_h", self.browser_box.size.1.round());
+        s.set("about_w", self.about_box.size.0.round());
+        s.set("about_h", self.about_box.size.1.round());
         // proportions, from the pixel positions if never dragged since
         let (w, h) = self.split_space;
         let frac = |f: f32, px: f32, space: f32| if f > 0.0 { f } else if space > px && px > 0.0 { px / space } else { 0.0 };
@@ -1351,6 +1358,7 @@ impl FoolinApp {
             path_text: String::new(),
         };
         browser_load(&mut b);
+        self.browser_box.pos = None;
         self.dialog = Some(Dialog::Browse(b));
     }
 
@@ -2358,6 +2366,7 @@ impl FoolinApp {
             _ => {}
         }
         if ui.popup_menu(mb.with(4usize), &[MenuItem::Item("About foolin2000")]) == Some(0) {
+            self.about_box.pos = None;
             self.dialog = Some(Dialog::About);
         }
         let order = ui.popup_menu(
@@ -2436,7 +2445,7 @@ impl FoolinApp {
         let (sw, sh) = ui.size();
         let keep = match &mut d {
             Dialog::About => {
-                let r = center(sw, sh, 420.0, 200.0);
+                let r = self.about_box.place(sw, sh);
                 ui.begin_modal(r);
                 dialog_frame(ui, r, "About foolin2000");
                 let lines = [
@@ -2450,6 +2459,7 @@ impl FoolinApp {
                     ui.label(Rect::new(r.x + 16.0, r.y + 40.0 + i as f32 * 20.0, r.w - 32.0, 20.0), l, th.text, Align::Left);
                 }
                 let ok = ui.button(id("about-ok"), Rect::new(r.right() - 90.0, r.bottom() - 36.0, 76.0, 26.0), "OK");
+                self.about_box.grip(ui, r);
                 let esc = ui.input.keys.iter().any(|k| matches!(k.key, Key::Escape | Key::Enter));
                 ui.end_modal();
                 !(ok || esc)
@@ -2606,8 +2616,7 @@ impl FoolinApp {
         let th = ui.theme;
         let (sw, sh) = ui.size();
         // the size is the user's: drag the bottom right corner
-        let (w, h) = self.browser_size;
-        let r = center(sw, sh, w.clamp(420.0, (sw - 20.0).max(420.0)), h.clamp(300.0, (sh - 20.0).max(300.0)));
+        let r = self.browser_box.place(sw, sh);
         ui.begin_modal(r);
         let title = match b.mode {
             BrowseMode::AddFiles => "Add files",
@@ -2725,30 +2734,7 @@ impl FoolinApp {
         ui.label(Rect::new(r.x + 16.0, by, r.w - 220.0, 26.0), hint, th.text_dim, Align::Left);
         accept |= ui.button(id("br-ok"), Rect::new(r.right() - 192.0, by, 84.0, 26.0), ok_label);
         let cancel = ui.button(id("br-cancel"), Rect::new(r.right() - 100.0, by, 84.0, 26.0), "Cancel");
-        // the resize grip
-        let grip = Rect::new(r.right() - 14.0, r.bottom() - 14.0, 14.0, 14.0);
-        for i in 0..3 {
-            let d = 4.0 * i as f32;
-            ui.canvas.fill(Rect::new(grip.right() - 4.0 - d, grip.bottom() - 4.0, 2.0, 2.0), th.text_dim);
-            ui.canvas.fill(Rect::new(grip.right() - 4.0, grip.bottom() - 4.0 - d, 2.0, 2.0), th.text_dim);
-        }
-        ui.canvas.fill(Rect::new(grip.right() - 8.0, grip.bottom() - 8.0, 2.0, 2.0), th.text_dim);
-        if ui.mouse_over(grip) || self.browser_drag.is_some() {
-            ui.set_cursor(ugui::CursorShape::ResizeCorner);
-        }
-        if ui.pressed(grip, 1).is_some() {
-            self.browser_drag = Some((ui.input.mouse, (r.w, r.h)));
-        }
-        if let Some(((mx, my), (w0, h0))) = self.browser_drag {
-            if ui.input.down[0] {
-                // centred: the corner moves by half the change
-                self.browser_size = (w0 + 2.0 * (ui.input.mouse.0 - mx), h0 + 2.0 * (ui.input.mouse.1 - my));
-                ui.request_repaint();
-            } else {
-                self.browser_drag = None;
-                self.browser_size = (r.w, r.h);
-            }
-        }
+        self.browser_box.grip(ui, r);
         ui.end_modal();
         if cancel || (ui.input.keys.iter().any(|k| k.key == Key::Escape) && !ui.has_focus(pid)) {
             return b.mode == BrowseMode::MusicFolder && {
@@ -2852,6 +2838,59 @@ fn is_m3u(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("m3u") || e.eq_ignore_ascii_case("m3u8"))
 }
 
+/// A dialog the user can resize by its bottom right corner. It opens
+/// centred; while the corner is dragged the top left corner stays put.
+struct DialogBox {
+    size: (f32, f32),
+    min: (f32, f32),
+    /// top left corner, once the user has resized the dialog
+    pos: Option<(f32, f32)>,
+    /// mouse and size when the drag began
+    drag: Option<((f32, f32), (f32, f32))>,
+}
+
+impl DialogBox {
+    fn new(size: (f32, f32), min: (f32, f32)) -> DialogBox {
+        DialogBox { size, min, pos: None, drag: None }
+    }
+
+    fn place(&self, sw: f32, sh: f32) -> Rect {
+        let w = self.size.0.clamp(self.min.0, (sw - 20.0).max(self.min.0));
+        let h = self.size.1.clamp(self.min.1, (sh - 20.0).max(self.min.1));
+        match self.pos {
+            Some((x, y)) => Rect::new(x.min(sw - w).max(0.0), y.min(sh - h).max(0.0), w, h),
+            None => center(sw, sh, w, h),
+        }
+    }
+
+    /// Draws the grip in the bottom right corner of `r` and follows a drag.
+    fn grip(&mut self, ui: &mut Ui, r: Rect) {
+        let th = ui.theme;
+        let grip = Rect::new(r.right() - 14.0, r.bottom() - 14.0, 14.0, 14.0);
+        for i in 0..3 {
+            let d = 4.0 * i as f32;
+            ui.canvas.fill(Rect::new(grip.right() - 4.0 - d, grip.bottom() - 4.0, 2.0, 2.0), th.text_dim);
+            ui.canvas.fill(Rect::new(grip.right() - 4.0, grip.bottom() - 4.0 - d, 2.0, 2.0), th.text_dim);
+        }
+        ui.canvas.fill(Rect::new(grip.right() - 8.0, grip.bottom() - 8.0, 2.0, 2.0), th.text_dim);
+        if ui.mouse_over(grip) || self.drag.is_some() {
+            ui.set_cursor(ugui::CursorShape::ResizeCorner);
+        }
+        if ui.pressed(grip, 1).is_some() {
+            self.drag = Some((ui.input.mouse, (r.w, r.h)));
+            self.pos = Some((r.x, r.y));
+        }
+        if let Some(((mx, my), (w0, h0))) = self.drag {
+            if ui.input.down[0] {
+                self.size = (w0 + ui.input.mouse.0 - mx, h0 + ui.input.mouse.1 - my);
+            } else {
+                self.drag = None;
+                self.size = (r.w, r.h);
+            }
+        }
+    }
+}
+
 fn center(sw: f32, sh: f32, w: f32, h: f32) -> Rect {
     Rect::new(((sw - w) / 2.0).round().max(0.0), ((sh - h) / 2.0).round().max(0.0), w, h)
 }
@@ -2892,6 +2931,18 @@ impl App for FoolinApp {
             self.resume_saved = std::time::Instant::now();
             self.save_resume();
             self.settings.save();
+        }
+        // while a dialog's corner is dragged, the window behind it stays as
+        // it was: putting it back costs far less than drawing it again
+        let resizing = self.browser_box.drag.is_some() || self.about_box.drag.is_some();
+        if !resizing {
+            self.frozen = None;
+        }
+        if let Some(f) = &self.frozen
+            && ui.canvas.restore(f)
+        {
+            self.dialogs(ui);
+            return;
         }
         let th = ui.theme;
         let full = ui.rect();
@@ -2961,6 +3012,9 @@ impl App for FoolinApp {
         self.shortcuts(ui);
         self.menus(ui);
         self.rate_menu(ui);
+        if resizing {
+            self.frozen = Some(ui.canvas.snapshot());
+        }
         self.dialogs(ui);
         let t_rest = std::time::Instant::now();
         if t_rest - t_vis > Duration::from_millis(30) && std::env::var_os("UGUI_TIMING").is_some() {
