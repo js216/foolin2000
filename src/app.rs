@@ -197,6 +197,9 @@ pub struct FoolinApp {
     /// the window behind a dialog whose corner is being dragged: it is put
     /// back instead of drawn again, so the drag keeps up with the mouse
     frozen: Option<(i32, i32, Vec<u32>)>,
+    /// a press on a track inside a selection of several: once the button
+    /// comes up without a drag, that track alone is selected
+    pl_click: Option<(usize, usize)>,
     lib_view: TableState,
     lib_cols: Vec<Column>,
     // playlists
@@ -421,6 +424,7 @@ impl FoolinApp {
             browser_box,
             about_box,
             frozen: None,
+            pl_click: None,
             lib_view: TableState::default(),
             lib_cols: vec![Column::new("Library", 200.0, Align::Left), Column::new("", 50.0, Align::Right)],
             lists,
@@ -1707,6 +1711,16 @@ impl FoolinApp {
         let rh = th.row_h;
         // the cover fills ART_ROWS rows, less a small margin
         let art_w = (rh * playlist::ART_ROWS as f32 - 6.0 + 10.0).floor();
+        if ui.input.release == Some(1)
+            && let Some((l, i)) = self.pl_click.take()
+            && l == active
+            && ui.dragging().is_none()
+        {
+            let p = &mut self.lists[active];
+            if i < p.sel.len() {
+                ugui::Ui::apply_selection(&mut p.sel, &mut p.anchor, i, Default::default(), false);
+            }
+        }
         let p = &mut self.lists[active];
         p.layout();
         if self.center_pending && p.view.row_h > 1.0 {
@@ -1850,6 +1864,9 @@ impl FoolinApp {
                         if press.button == 1 && press.count == 2 {
                             self.play_index(active, i);
                         } else if press.button == 1 {
+                            if p.sel[i] && !press.mods.ctrl && !press.mods.shift && p.sel.iter().filter(|s| **s).count() > 1 {
+                                self.pl_click = Some((active, i));
+                            }
                             ugui::Ui::apply_selection(&mut p.sel, &mut p.anchor, i, press.mods, true);
                         } else if press.button == 3 {
                             if !p.sel[i] {
