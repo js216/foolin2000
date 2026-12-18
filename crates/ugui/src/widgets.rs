@@ -24,6 +24,9 @@ pub enum MenuItem<'a> {
     Separator,
 }
 
+/// Thickness of the lines between panes and between column headings.
+pub const LINE: f32 = 3.0;
+
 #[derive(Clone, Debug)]
 pub struct Column {
     pub title: String,
@@ -542,7 +545,7 @@ impl<'a> Ui<'a> {
     /// it squeezed, but keeps the user's position for when it grows again.
     pub fn splitter(&mut self, id: Id, r: Rect, pos: &mut f32, min: f32) -> (Rect, Rect) {
         let shown = pos.clamp(min, (r.w - min).max(min));
-        let bar = Rect::new(r.x + shown - 2.0, r.y, 5.0, r.h);
+        let bar = Rect::new(r.x + shown - 2.0, r.y, LINE + 4.0, r.h);
         if self.mouse_over(bar) || self.st.active == Some(id) {
             self.set_cursor(CursorShape::ResizeH);
         }
@@ -553,14 +556,14 @@ impl<'a> Ui<'a> {
             *pos = (self.input.mouse.0 - r.x).clamp(min, (r.w - min).max(min));
         }
         let (a, b) = r.split_left(if self.st.active == Some(id) { *pos } else { shown });
-        self.canvas.fill(Rect::new(b.x, b.y, 1.0, b.h), self.theme.border);
-        (a, Rect::new(b.x + 1.0, b.y, b.w - 1.0, b.h))
+        self.canvas.fill(Rect::new(b.x, b.y, LINE, b.h), self.theme.border);
+        (a, Rect::new(b.x + LINE, b.y, b.w - LINE, b.h))
     }
 
     /// A horizontal divider: `pos` is the height of the upper part.
     pub fn splitter_v(&mut self, id: Id, r: Rect, pos: &mut f32, min: f32) -> (Rect, Rect) {
         let shown = pos.clamp(min, (r.h - min).max(min));
-        let bar = Rect::new(r.x, r.y + shown - 2.0, r.w, 5.0);
+        let bar = Rect::new(r.x, r.y + shown - 2.0, r.w, LINE + 4.0);
         if self.mouse_over(bar) || self.st.active == Some(id) {
             self.set_cursor(CursorShape::ResizeV);
         }
@@ -571,8 +574,8 @@ impl<'a> Ui<'a> {
             *pos = (self.input.mouse.1 - r.y).clamp(min, (r.h - min).max(min));
         }
         let (a, b) = r.split_top(if self.st.active == Some(id) { *pos } else { shown });
-        self.canvas.fill(Rect::new(b.x, b.y, b.w, 1.0), self.theme.border);
-        (a, Rect::new(b.x, b.y + 1.0, b.w, b.h - 1.0))
+        self.canvas.fill(Rect::new(b.x, b.y, b.w, LINE), self.theme.border);
+        (a, Rect::new(b.x, b.y + LINE, b.w, b.h - LINE))
     }
 
     /// A row of tabs.
@@ -816,7 +819,7 @@ impl<'a> Ui<'a> {
                     }
                 let c = &cols[i];
                 self.canvas.text_in(self.text, cr.shrink_xy(6.0, 0.0), &c.title, px, false, th.text_dim, c.align);
-                self.canvas.fill(Rect::new(x + cw - 1.0, head.y + 4.0, 1.0, head.h - 8.0), th.border);
+                self.canvas.fill(Rect::new(x + cw - LINE, head.y + 4.0, LINE, head.h - 8.0), th.border);
                 x += cw;
             }
         }
