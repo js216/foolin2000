@@ -1942,7 +1942,12 @@ impl FoolinApp {
                 TableEvent::HeaderClick(c) if c > 1 => {
                     let f = self.col_fmts[c - 1].clone();
                     self.keep_undo_sort(active);
-                    self.lists[active].sort_by(|t| f.eval(t));
+                    // ratings sort by their number, not by star glyphs
+                    if f.source == "{rating}" {
+                        self.lists[active].sort_by(|t| crate::stats::rating(t).to_string());
+                    } else {
+                        self.lists[active].sort_by(|t| f.eval(t));
+                    }
                     self.sorted(active);
                     self.message = Some("Sorted. Ctrl+Z (Edit → Undo) puts back the order from before sorting.".into());
                 }

@@ -365,6 +365,37 @@ impl Recorder {
     }
 }
 
+/// A track's rating, 0 (none) to 5: the user's own, or else the one a
+/// tagger wrote into the file. Taggers use several scales: 1-5, 1-10,
+/// 0-100, and FMPS_RATING from 0 to 1.
+pub fn rating(t: &Track) -> u8 {
+    let own = get(t).map(|s| s.rating).unwrap_or(0);
+    if own > 0 {
+        return own;
+    }
+    rating_tag(t.tag("RATING"), t.tag("FMPS_RATING"))
+}
+
+fn rating_tag(rating: Option<&str>, fmps: Option<&str>) -> u8 {
+    let num = |v: Option<&str>| v.and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0);
+    let stars = if let Some(v) = num(rating) {
+        if v <= 5.0 {
+            v
+        } else if v <= 10.0 {
+            v / 2.0
+        } else if v <= 100.0 {
+            v / 20.0
+        } else {
+            return 0;
+        }
+    } else if let Some(v) = num(fmps).filter(|v| *v <= 1.0) {
+        v * 5.0
+    } else {
+        return 0;
+    };
+    stars.round().clamp(1.0, 5.0) as u8
+}
+
 /// Values for display-format fields.
 pub fn field(t: &Track, name: &str) -> Option<String> {
     let s = get(t);
@@ -375,9 +406,10 @@ pub fn field(t: &Track, name: &str) -> Option<String> {
         "firstplayed" => local_date_time(s.filter(|s| s.first > 0)?.first),
         "listened" => crate::fmt::format_duration(s.filter(|s| s.listened > 0.0)?.listened),
         "rating" => {
-            let r = s.map(|s| s.rating).unwrap_or(0);
+            let r = rating(t);
             if r == 0 {
-                return None;
+                // empty, not None: the raw RATING tag must not show through
+                return Some(String::new());
             }
             "★".repeat(r as usize) + &"☆".repeat(5 - r as usize)
         }
@@ -393,7 +425,7 @@ pub fn numeric(t: &Track, name: &str) -> Option<f64> {
     Some(match name {
         "playcount" => s.plays as f64,
         "skipcount" => s.skips as f64,
-        "rating" => s.rating as f64,
+        "rating" => rating(t) as f64,
         "listened" => s.listened / 60.0,
         "lastplayed" => age(s.last),
         "firstplayed" => age(s.first),
@@ -404,6 +436,19 @@ pub fn numeric(t: &Track, name: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn file_ratings_on_any_scale_become_stars() {
+        use super::rating_tag;
+        assert_eq!(rating_tag(Some("3"), None), 3);
+        assert_eq!(rating_tag(Some(" 8 "), None), 4);
+        assert_eq!(rating_tag(Some("60"), None), 3);
+        assert_eq!(rating_tag(Some("1"), None), 1);
+        assert_eq!(rating_tag(None, Some("0.8")), 4);
+        assert_eq!(rating_tag(Some("0"), None), 0);
+        assert_eq!(rating_tag(Some("great"), None), 0);
+        assert_eq!(rating_tag(Some("255"), None), 0);
+    }
+
     use super::*;
 
     #[test]
