@@ -902,6 +902,9 @@ pub fn run<A: App>(opts: WindowOptions, app: &mut A, wake: Option<WakeReceiver>)
         if st.cursor != cur_cursor {
             cur_cursor = st.cursor;
             c.set_cursor(win, cursors[cur_cursor as usize]);
+            // hovering often changes nothing else, and then nothing below
+            // would send the request
+            c.flush()?;
         }
         let tp = Instant::now();
         let hint = st.scroll_hint.take().filter(|h| h.4 > 0 && h.4 < h.2);
