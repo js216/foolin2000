@@ -256,7 +256,7 @@ const COLUMNS_DEFAULT: &[(&str, f32, &str, &str)] = &[
     ("Artist", 180.0, "l", "{artist}"),
     ("Album", 200.0, "l", "{album}"),
     ("Title", 260.0, "l", "{title}"),
-    ("Length", 60.0, "r", "{length}"),
+    ("Length", 60.0, "c", "{length}"),
 ];
 
 /// Text columns share the width the others leave; the short ones (counts,
@@ -284,7 +284,7 @@ const COLUMN_CATALOG: &[(&str, f32, &str, &str)] = &[
     ("Year", 50.0, "c", "{year}"),
     ("Genre", 120.0, "l", "{genre}"),
     ("Composer", 160.0, "l", "{composer}"),
-    ("Length", 60.0, "r", "{length}"),
+    ("Length", 60.0, "c", "{length}"),
     ("Codec", 60.0, "c", "{codec}"),
     ("Bitrate", 80.0, "r", "{bitrate}"),
     ("Sample rate", 90.0, "r", "{samplerate}"),
