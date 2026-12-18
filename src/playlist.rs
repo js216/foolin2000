@@ -41,6 +41,9 @@ pub struct Playlist {
     /// bumped on every change of `items`
     pub generation: u64,
     layout_gen: Option<u64>,
+    /// rows each group takes at least, for its cover (0 = ART_ROWS)
+    pub art_rows: usize,
+    layout_rows: usize,
     /// album groups (runs of consecutive tracks of one album)
     pub groups: Vec<Group>,
     /// display rows: a header before each group, then its tracks
@@ -81,17 +84,19 @@ impl Playlist {
 
     /// Recomputes groups and display rows if the items changed.
     pub fn layout(&mut self) {
-        if self.layout_gen == Some(self.generation) && self.item_row.len() == self.items.len() {
+        let rows = if self.art_rows == 0 { ART_ROWS } else { self.art_rows };
+        if self.layout_gen == Some(self.generation) && self.item_row.len() == self.items.len() && self.layout_rows == rows {
             return;
         }
         self.layout_gen = Some(self.generation);
+        self.layout_rows = rows;
         self.groups.clear();
         self.disp.clear();
         self.item_row.clear();
         let mut prev: Option<GroupKey> = None;
         let pad = |disp: &mut Vec<Disp>, groups: &[Group]| {
             if let Some(g) = groups.last() {
-                for _ in g.len..ART_ROWS {
+                for _ in g.len..rows {
                     disp.push(Disp::Pad(groups.len() - 1));
                 }
             }

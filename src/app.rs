@@ -200,6 +200,11 @@ pub struct FoolinApp {
     /// a press on a track inside a selection of several: once the button
     /// comes up without a drag, that track alone is selected
     pl_click: Option<(usize, usize)>,
+    /// width of the cover column, as the user set it
+    art_w: f32,
+    /// the size covers are decoded at: it follows `art_w` once the mouse
+    /// button is up, so a drag only scales what is already there
+    art_px: u32,
     lib_view: TableState,
     lib_cols: Vec<Column>,
     // playlists
@@ -367,6 +372,7 @@ impl FoolinApp {
         let active = (settings.f32("active_playlist", 0.0) as usize).min(lists.len() - 1);
         let vsplit = settings.f32("vsplit", 0.0);
         let browser_box = DialogBox::new((settings.f32("browser_w", 760.0), settings.f32("browser_h", 560.0)), (420.0, 300.0));
+        let art_w = settings.f32("art_w", 0.0);
         let about_box = DialogBox::new((settings.f32("about_w", 420.0), settings.f32("about_h", 200.0)), (300.0, 170.0));
         let vis_mode = settings.str("visualization", "spectrogram").to_string();
         let library_view = settings.str("library_view", "folders");
@@ -425,6 +431,8 @@ impl FoolinApp {
             about_box,
             frozen: None,
             pl_click: None,
+            art_w,
+            art_px: 0,
             lib_view: TableState::default(),
             lib_cols: vec![Column::new("Library", 200.0, Align::Left), Column::new("", 50.0, Align::Right)],
             lists,
@@ -1307,6 +1315,9 @@ impl FoolinApp {
         s.set("browser_w", self.browser_box.size.0.round());
         s.set("browser_h", self.browser_box.size.1.round());
         s.set("about_w", self.about_box.size.0.round());
+        if self.art_w > 0.0 {
+            s.set("art_w", self.art_w.round());
+        }
         s.set("about_h", self.about_box.size.1.round());
         // proportions, from the pixel positions if never dragged since
         let (w, h) = self.split_space;
@@ -1709,8 +1720,20 @@ impl FoolinApp {
         let playing = self.playing.as_ref().filter(|(pl, _, _)| *pl == active).map(|(_, i, _)| *i);
         let state = self.status.state;
         let rh = th.row_h;
-        // the cover fills ART_ROWS rows, less a small margin
-        let art_w = (rh * playlist::ART_ROWS as f32 - 6.0 + 10.0).floor();
+        // the cover column is as wide as the user made it (at first, four
+        // rows high); each album takes enough rows for its cover
+        if self.art_w <= 0.0 {
+            self.art_w = (rh * playlist::ART_ROWS as f32 - 6.0 + 10.0).floor();
+        }
+        self.art_w = self.art_w.clamp(40.0, 600.0);
+        let art_w = self.art_w;
+        let art_rows = ((art_w - 10.0 + 6.0) / rh).ceil().max(1.0) as usize;
+        for l in &mut self.lists {
+            l.art_rows = art_rows;
+        }
+        if !ui.input.down[0] || self.art_px == 0 {
+            self.art_px = (art_w - 10.0) as u32;
+        }
         if ui.input.release == Some(1)
             && let Some((l, i)) = self.pl_click.take()
             && l == active
@@ -1791,7 +1814,8 @@ impl FoolinApp {
                 Disp::Pad(_) => {}
             },
         );
-        // keep widths the user set
+        // keep widths the user set, the cover column's too
+        self.art_w = tcols[0].width.clamp(40.0, 600.0);
         for (c, t) in self.cols.iter_mut().zip(tcols.iter().skip(1)) {
             c.width = t.width;
         }
@@ -1818,7 +1842,7 @@ impl FoolinApp {
                 let y0 = view.body.y + p.item_row[gr.start] as f32 * view.row_h - view.scroll;
                 let size = (art_w - 10.0).floor();
                 let ar = Rect::new(view.body.x + 5.0, y0 + 3.0, size, size);
-                match self.art.get(&p.items[gr.start], (art_w - 10.0) as u32) {
+                match self.art.get(&p.items[gr.start], self.art_px) {
                     Some(img) => {
                         // fit, keeping the aspect ratio
                         let s = (size / img.width as f32).min(size / img.height as f32);
