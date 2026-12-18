@@ -556,7 +556,7 @@ impl<'a> Ui<'a> {
             *pos = (self.input.mouse.0 - r.x).clamp(min, (r.w - min).max(min));
         }
         let (a, b) = r.split_left(if self.st.active == Some(id) { *pos } else { shown });
-        self.canvas.fill(Rect::new(b.x, b.y, LINE, b.h), self.theme.border);
+        self.canvas.fill(Rect::new(b.x, b.y, LINE, b.h), self.theme.text_dim);
         (a, Rect::new(b.x + LINE, b.y, b.w - LINE, b.h))
     }
 
@@ -574,7 +574,7 @@ impl<'a> Ui<'a> {
             *pos = (self.input.mouse.1 - r.y).clamp(min, (r.h - min).max(min));
         }
         let (a, b) = r.split_top(if self.st.active == Some(id) { *pos } else { shown });
-        self.canvas.fill(Rect::new(b.x, b.y, b.w, LINE), self.theme.border);
+        self.canvas.fill(Rect::new(b.x, b.y, b.w, LINE), self.theme.text_dim);
         (a, Rect::new(b.x, b.y + LINE, b.w, b.h - LINE))
     }
 
@@ -819,7 +819,7 @@ impl<'a> Ui<'a> {
                     }
                 let c = &cols[i];
                 self.canvas.text_in(self.text, cr.shrink_xy(6.0, 0.0), &c.title, px, false, th.text_dim, c.align);
-                self.canvas.fill(Rect::new(x + cw - LINE, head.y + 4.0, LINE, head.h - 8.0), th.border);
+                self.canvas.fill(Rect::new(x + cw - LINE, head.y + 4.0, LINE, head.h - 8.0), th.text_dim);
                 x += cw;
             }
         }
