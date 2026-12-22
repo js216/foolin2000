@@ -28,6 +28,9 @@ pub struct TrackStats {
     pub listened: f64,
     /// 1..=5, 0 = not rated
     pub rating: u8,
+    /// the user has rated it (0 included), so a rating tag in the file
+    /// no longer counts
+    pub rated: bool,
 }
 
 #[derive(Default)]
@@ -239,7 +242,9 @@ impl Recorder {
                 if f.get(4) == Some(&"rating") {
                     let key = (unesc_path(f.get(5).unwrap_or(&"")), f.get(6).and_then(|s| s.parse().ok()).unwrap_or(0));
                     let v = f.get(10).and_then(|s| s.parse().ok()).unwrap_or(0);
-                    agg.by_path.entry(key).or_default().rating = v;
+                    let e = agg.by_path.entry(key).or_default();
+                    e.rating = v;
+                    e.rated = true;
                 }
             }
         }
@@ -360,18 +365,19 @@ impl Recorder {
     pub fn rate(&mut self, t: &Track, rating: u8) {
         self.event("rating", Some(t), &rating.to_string());
         if let Ok(mut a) = AGG.write() {
-            a.by_path.entry((t.path.as_os_str().as_bytes().to_vec(), t.subsong)).or_default().rating = rating;
+            let e = a.by_path.entry((t.path.as_os_str().as_bytes().to_vec(), t.subsong)).or_default();
+            e.rating = rating;
+            e.rated = true;
         }
     }
 }
 
-/// A track's rating, 0 (none) to 5: the user's own, or else the one a
-/// tagger wrote into the file. Taggers use several scales: 1-5, 1-10,
-/// 0-100, and FMPS_RATING from 0 to 1.
+/// A track's rating, 0 (none) to 5: the user's own (where "no rating"
+/// counts too), or else the one a tagger wrote into the file. Taggers
+/// use several scales: 1-5, 1-10, 0-100, and FMPS_RATING from 0 to 1.
 pub fn rating(t: &Track) -> u8 {
-    let own = get(t).map(|s| s.rating).unwrap_or(0);
-    if own > 0 {
-        return own;
+    if let Some(s) = get(t).filter(|s| s.rated) {
+        return s.rating;
     }
     rating_tag(t.tag("RATING"), t.tag("FMPS_RATING"))
 }
